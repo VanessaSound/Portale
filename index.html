@@ -86,7 +86,7 @@ function mostra(){
    h+=`<div class="g ${k==iso(new Date())?'oggi':''}" onclick="giorno('${k}')"><b>${g}</b>${F.filter(v=>v.tipo=='attivita'&&v.data==k).map(v=>`<i class="${v.stato.replace(' ','')}">${e(v.titolo)}</i>`).join('')}</div>`}
   h+='</div>'}
  if(pag=='Moduli e documenti')h+=nuovo('documento','Carica documento')+'<h2>Moduli e documenti</h2>'+lista(F.filter(v=>v.tipo=='documento'));
- if(pag=='Utenti')h='<h2>Utenti</h2>'+U.map(u=>`<div class="v"><b>${e(u.nome)}</b><small>${e(u.username)}, ${u.ruolo}, ${e(u.reparti.join(', ')||'nessun reparto')}${u.attivo?'':', NON ATTIVO'}</small><button onclick="utente('${u.id}')">Modifica</button></div>`).join('');
+ if(pag=='Utenti')h='<h2>Utenti</h2><p><button class="p" onclick="nuovoUtente()">Nuovo utente</button></p>'+U.map(u=>`<div class="v"><b>${e(u.nome)}</b><small>${e(u.username)}, ${u.ruolo}, ${e(u.reparti.join(', ')||'nessun reparto')}${u.attivo?'':', NON ATTIVO'}</small><button onclick="utente('${u.id}')">Modifica</button> ${u.id!=io.id?`<button onclick="reimposta('${u.id}')">Reimposta password</button>`:''}</div>`).join('');
  $('#m').innerHTML=h}
 function sposta(n){mese=new Date(mese.getFullYear(),mese.getMonth()+n,1);mostra()}
 function finestra(h,salva){const d=$('#d');d.innerHTML=`<form>${h}<button class="p">Salva</button><button type="button" onclick="$('#d').close()">Annulla</button></form>`;
@@ -109,6 +109,15 @@ async function apri(id){const {data,error}=await sb.storage.from('documenti').cr
 async function elimina(id){if(!confirm('Eliminare questa voce?'))return;const v=V.find(x=>x.id==id);
  if(v.file)await sb.storage.from('documenti').remove([v.file]);
  const {error}=await sb.from('voci').delete().eq('id',id);if(error)alert(error.message);$('#d').close();carica()}
+async function admin(body){const {data,error}=await sb.functions.invoke('utenti',{body});
+ return {data,error:error||(data.errore?{message:data.errore}:null)}}
+const campoPw='<input name="pw" minlength="8" placeholder="Password provvisoria" required>';
+function nuovoUtente(){let id;
+ finestra('<b>Nuovo utente</b><input name="u" placeholder="nome.cognome" required>'+campoPw,async f=>{
+  const r=await admin({azione:'crea',username:f.u.value.trim().toLowerCase(),password:f.pw.value});
+  if(r.error)return r.error;id=r.data.id;
+  setTimeout(async()=>{await carica();utente(id)},0)})}
+function reimposta(id){finestra('<b>Nuova password per '+e(nome(id))+'</b>'+campoPw,async f=>(await admin({azione:'password',id,password:f.pw.value})).error)}
 function utente(id){const u=U.find(x=>x.id==id);
  finestra(`<input name="nome" value="${e(u.nome)}" required><select name="ruolo">${['operatore','supervisore','master'].map(r=>`<option ${r==u.ruolo?'selected':''}>${r}</option>`).join('')}</select>
  ${REP.map(r=>`<label><input type="checkbox" name="rep" value="${r}" ${u.reparti.includes(r)?'checked':''}> ${r}</label>`).join('')}<label><input type="checkbox" name="attivo" ${u.attivo?'checked':''}> Attivo</label>`,
