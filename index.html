@@ -72,7 +72,7 @@ function mostra(){
  $('#chi').textContent=io.nome+' ('+io.ruolo+')';
  const F=V.filter(v=>!filtro||v.reparto==filtro||U.find(u=>u.id==v.utente)?.reparti.includes(filtro));
  const flt=capo()?`<select onchange="filtro=this.value;mostra()"><option value="">Tutti i reparti</option>${REP.map(r=>`<option ${r==filtro?'selected':''}>${r}</option>`).join('')}</select> `:'';
- const nuovo=(t,l)=>`<button class="p" onclick="form('${t}')">${l}</button>`;
+ const nuovo=(t,l)=>`<button class="p" onclick="nuovaVoce('${t}')">${l}</button>`;
  let h=flt;
  if(pag=='Bacheca'){const c=F.filter(v=>v.tipo=='comunicazione');
   h+=nuovo('comunicazione','Nuova comunicazione')+`<div class="cols">
@@ -92,8 +92,8 @@ function sposta(n){mese=new Date(mese.getFullYear(),mese.getMonth()+n,1);mostra(
 function finestra(h,salva){const d=$('#d');d.innerHTML=`<form>${h}<button class="p">Salva</button><button type="button" onclick="$('#d').close()">Annulla</button></form>`;
  d.firstChild.onsubmit=async ev=>{ev.preventDefault();const b=ev.submitter;b.disabled=true;
   const err=await salva(ev.target.elements);if(err){b.disabled=false;return alert(err.message)}d.close();carica()};d.showModal()}
-function giorno(k){const d=$('#d');d.innerHTML=lista(V.filter(v=>v.tipo=='attivita'&&v.data==k))+`<button class="p" onclick="$('#d').close();form('attivita','${k}')">Aggiungi attività</button> <button onclick="$('#d').close()">Chiudi</button>`;d.showModal()}
-function form(tipo,k){
+function giorno(k){const d=$('#d');d.innerHTML=lista(V.filter(v=>v.tipo=='attivita'&&v.data==k))+`<button class="p" onclick="$('#d').close();nuovaVoce('attivita','${k}')">Aggiungi attività</button> <button onclick="$('#d').close()">Chiudi</button>`;d.showModal()}
+function nuovaVoce(tipo,k){
  const opz=(a,v)=>a.map(x=>`<option value="${v}:${e(x.id??x)}">${e(x.nome??x)}</option>`).join('');
  const chi=capo()?`<option value="">Tutti</option><optgroup label="Reparto">${opz(REP,'r')}</optgroup><optgroup label="Persona">${opz(U.filter(u=>u.attivo),'u')}</optgroup>`
   :opz(io.reparti,'r')+(tipo=='attivita'?`<option value="u:${io.id}">Solo per me</option>`:'');
