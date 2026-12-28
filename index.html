@@ -29,7 +29,7 @@ dialog{border:0;border-radius:10px;width:min(440px,94vw)}dialog form{display:gri
 <script src="config.js"></script>
 <script>
 const sb=supabase.createClient(URL_SB,KEY);
-const REP=['Informatica','Telefonia','Audio/Video','GED','PED','Cassa e finanziamenti','Clima','Amministrazione'];
+let REP=[];
 const $=s=>document.querySelector(s), e=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
 let io,U=[],V=[],A=[],cerca='',pag='Bacheca',mese=new Date(),filtro='';
 const capo=()=>io.ruolo!='operatore', iso=d=>d.toLocaleDateString('sv');
@@ -40,9 +40,9 @@ $('#login').onsubmit=async ev=>{ev.preventDefault();
  error?alert('Accesso non riuscito: controlla utente e password.'):avvia()};
 async function esci(){await sb.auth.signOut();location.reload()}
 async function carica(){
- const [a,b,c]=await Promise.all([sb.from('profili').select().order('nome'),sb.from('voci').select().order('creato',{ascending:false}).limit(1000),sb.from('aggiornamenti').select().order('creato',{ascending:false}).limit(1000)]);
+ const [a,b,c,r]=await Promise.all([sb.from('profili').select().order('nome'),sb.from('voci').select().order('creato',{ascending:false}).limit(1000),sb.from('aggiornamenti').select().order('creato',{ascending:false}).limit(1000),sb.from('reparti').select().order('nome')]);
  if(a.error||b.error)return alert((a.error||b.error).message);
- U=a.data;V=b.data;A=(c.data||[]).reverse();io=U.find(u=>u.id==io.id);mostra()}
+ U=a.data;V=b.data;A=(c.data||[]).reverse();if(r.error)return alert(r.error.message);REP=r.data.map(x=>x.nome);if(!REP.includes(filtro))filtro='';io=U.find(u=>u.id==io.id);mostra()}
 function nuovaPassword(){const d=$('#d');
  d.innerHTML='<form><b>Scegli una nuova password (almeno 8 caratteri)</b><input type="password" name="a" minlength="8" placeholder="Nuova password" required><input type="password" name="b" placeholder="Ripeti la password" required><button class="p">Salva</button></form>';
  d.oncancel=ev=>ev.preventDefault();
@@ -67,7 +67,7 @@ ${A.filter(a=>a.voce==v.id).map(a=>`<small><b>${e(nome(a.autore))}</b>, ${new Da
 ${v.file?`<button onclick="apri('${v.id}')">Scarica</button>`:''} ${capo()||v.autore==io.id?`<button onclick="elimina('${v.id}')">Elimina</button>`:''}</div></div>`}
 const lista=a=>a.map(card).join('')||'<p>Ancora niente qui.</p>';
 function mostra(){
- const pagine=['Bacheca','Calendario','Moduli e documenti',...(io.ruolo=='master'?['Utenti']:[])];
+ const pagine=['Bacheca','Calendario','Moduli e documenti',...(io.ruolo=='master'?['Utenti','Reparti']:[])];
  $('#nav').innerHTML=pagine.map(p=>`<button class="${p==pag?'on':''}" onclick="pag='${p}';mostra()">${p}</button>`).join('');
  $('#chi').textContent=io.nome+' ('+io.ruolo+')';
  const F=V.filter(v=>!filtro||v.reparto==filtro||U.find(u=>u.id==v.utente)?.reparti.includes(filtro));
@@ -87,6 +87,7 @@ function mostra(){
   h+='</div>'}
  if(pag=='Moduli e documenti')h+=nuovo('documento','Carica documento')+`<h2>Moduli e documenti</h2><p><input id="q" type="search" placeholder="Cerca per titolo, descrizione o autore" value="${e(cerca)}" oninput="cerca=this.value;filtra()" style="width:min(420px,100%)"></p><div id="docs">${lista(F.filter(v=>v.tipo=='documento'))}</div>`;
  if(pag=='Utenti')h='<h2>Utenti</h2><p><button class="p" onclick="nuovoUtente()">Nuovo utente</button></p>'+U.map(u=>`<div class="v"><b>${e(u.nome)}</b><small>${e(u.username)}, ${u.ruolo}, ${e(u.reparti.join(', ')||'nessun reparto')}${u.attivo?'':', NON ATTIVO'}</small><button onclick="utente('${u.id}')">Modifica</button> ${u.id!=io.id?`<button onclick="reimposta('${u.id}')">Reimposta password</button>`:''}</div>`).join('');
+if(pag=='Reparti')h='<h2>Reparti</h2><p><button class="p" onclick="reparto(-1)">Nuovo reparto</button></p>'+REP.map((r,i)=>`<div class="v"><b>${e(r)}</b><br><button onclick="reparto(${i})">Modifica</button> <button onclick="togliReparto(${i})">Rimuovi</button></div>`).join('');
  const scrivo=document.activeElement.id=='q';
  $('#m').innerHTML=h;
  if($('#q')){filtra();if(scrivo)$('#q').focus()}}
@@ -125,6 +126,13 @@ function nuovoUtente(){let id;
   if(r.error)return r.error;id=r.data.id;
   setTimeout(async()=>{await carica();utente(id)},0)})}
 function reimposta(id){finestra('<b>Nuova password per '+e(nome(id))+'</b>'+campoPw,async f=>(await admin({azione:'password',id,password:f.pw.value})).error)}
+function reparto(i){const old=REP[i];
+ finestra('<b>'+(old?'Modifica reparto':'Nuovo reparto')+'</b><input name="n" placeholder="Nome del reparto" pattern="[^:]+" value="'+e(old)+'" required>',async f=>{
+  const nome=f.n.value.trim();if(!nome)return{message:'Scrivi il nome del reparto.'};
+  const t=sb.from('reparti');return (await (old?t.update({nome}).eq('nome',old):t.insert({nome}))).error})}
+async function togliReparto(i){const r=REP[i];
+ if(!confirm('Rimuovere il reparto '+r+'? Gli utenti non ne faranno più parte. Le sue voci restano visibili a supervisori, autori e master.'))return;
+ const {error}=await sb.from('reparti').delete().eq('nome',r);if(error)alert(error.message);carica()}
 function utente(id){const u=U.find(x=>x.id==id);
  finestra(`<input name="nome" value="${e(u.nome)}" required><select name="ruolo">${['operatore','supervisore','master'].map(r=>`<option ${r==u.ruolo?'selected':''}>${r}</option>`).join('')}</select>
  ${REP.map(r=>`<label><input type="checkbox" name="rep" value="${r}" ${u.reparti.includes(r)?'checked':''}> ${r}</label>`).join('')}<label><input type="checkbox" name="attivo" ${u.attivo?'checked':''}> Attivo</label>`,
