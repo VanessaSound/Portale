@@ -34,13 +34,25 @@ const $=s=>document.querySelector(s), e=s=>String(s??'').replace(/[&<>"']/g,c=>'
 let io,U=[],V=[],A=[],cerca='',pag='Bacheca',mese=new Date(),filtro='';
 const capo=()=>io.ruolo!='operatore', iso=d=>d.toLocaleDateString('sv');
 const nome=id=>U.find(u=>u.id==id)?.nome||'';
-const dest=v=>v.utente?nome(v.utente):v.reparto||'Tutti';
+const dest=v=>[...v.reparti,...v.utenti.map(nome)].join(', ')||'Tutti';
+const per=(v,u)=>!v.reparti.length&&!v.utenti.length||v.utenti.includes(u.id)||v.reparti.some(r=>u.reparti.includes(r));
+const att=v=>v.tipo=='attivita'||v.tipo=='progetto';
+const quando=t=>new Date(t).toLocaleString('it',{dateStyle:'short',timeStyle:'short'});
+const ora=v=>v.ora?v.ora.slice(0,5)+' ':'';
+function letture(v){if(v.tipo!='urgente'||!capo())return'';
+ const mancano=U.filter(u=>u.attivo&&u.id!=v.autore&&per(v,u)&&!v.letture.some(l=>l.utente==u.id));
+ return '<small><b>Letto da:</b> '+(v.letture.map(l=>e(nome(l.utente))+' ('+quando(l.letto)+')').join(', ')||'nessuno')+'</small><small><b>Mancano:</b> '+(mancano.map(u=>e(u.nome)).join(', ')||'nessuno')+'</small>'}
+function avvisi(){const d=$('#d');if(d.open)return;
+ const v=V.find(v=>v.tipo=='urgente'&&v.autore!=io.id&&per(v,io)&&!v.letture.some(l=>l.utente==io.id));if(!v)return;
+ d.innerHTML=`<h2 style="color:#c40000">⚠ Avviso urgente</h2><div class="v"><b>${e(v.titolo)}</b><small>da ${e(nome(v.autore))}, ${quando(v.creato)}</small>${e(v.testo)}</div><button class="p" onclick="letto('${v.id}')">Ho letto</button>`;
+ d.oncancel=ev=>ev.preventDefault();d.showModal()}
+async function letto(id){const {error}=await sb.from('letture').insert({voce:id});if(error&&error.code!='23505')return alert(error.message);$('#d').close();carica()}
 $('#login').onsubmit=async ev=>{ev.preventDefault();
  const {error}=await sb.auth.signInWithPassword({email:$('#lu').value.trim().toLowerCase()+'@vanessasound.it',password:$('#lp').value});
  error?alert('Accesso non riuscito: controlla utente e password.'):avvia()};
 async function esci(){await sb.auth.signOut();location.reload()}
 async function carica(){
- const [a,b,c,r]=await Promise.all([sb.from('profili').select().order('nome'),sb.from('voci').select().order('creato',{ascending:false}).limit(1000),sb.from('aggiornamenti').select().order('creato',{ascending:false}).limit(1000),sb.from('reparti').select().order('nome')]);
+ const [a,b,c,r]=await Promise.all([sb.from('profili').select().order('nome'),sb.from('voci').select('*,letture(utente,letto)').order('creato',{ascending:false}).limit(1000),sb.from('aggiornamenti').select().order('creato',{ascending:false}).limit(1000),sb.from('reparti').select().order('nome')]);
  if(a.error||b.error)return alert((a.error||b.error).message);
  U=a.data;V=b.data;A=(c.data||[]).reverse();if(r.error)return alert(r.error.message);REP=r.data.map(x=>x.nome);if(!REP.includes(filtro))filtro='';io=U.find(u=>u.id==io.id);mostra()}
 function nuovaPassword(){const d=$('#d');
@@ -61,54 +73,59 @@ async function avvia(){
  io=data;$('#login').hidden=true;$('#app').hidden=false;await carica();
  sb.channel('live').on('postgres_changes',{event:'*',schema:'public'},()=>{if(!$('#d').open)carica()}).subscribe();
  setInterval(()=>{if(!$('#d').open&&!document.activeElement.matches('select'))carica()},60000)}
-function card(v){return `<div class="v"><b>${e(v.titolo)}</b><small>${v.data?e(v.data.split('-').reverse().join('/'))+', ':''}per ${e(dest(v))}, da ${e(nome(v.autore))}</small>${e(v.testo)}
+function card(v){return `<div class="v"><b>${e(v.titolo)}</b><small>${v.data?e(v.data.split('-').reverse().join('/'))+' '+ora(v)+', ':''}per ${e(dest(v))}, da ${e(nome(v.autore))}</small>${e(v.testo)}
 ${A.filter(a=>a.voce==v.id).map(a=>`<small><b>${e(nome(a.autore))}</b>, ${new Date(a.creato).toLocaleString('it',{dateStyle:'short',timeStyle:'short'})}: ${e(a.testo)}</small>`).join('')}
-<div>${v.tipo=='attivita'?`<button onclick="avanza('${v.id}')">Aggiungi avanzamento</button> `:''}${v.tipo=='attivita'?`<select onchange="stato('${v.id}',this.value)">${['Da fare','In corso','Completata'].map(s=>`<option ${s==v.stato?'selected':''}>${s}</option>`).join('')}</select>`:''}
+${letture(v)}<div>${att(v)?`<button onclick="avanza('${v.id}')">Aggiungi avanzamento</button> `:''}${att(v)?`<select onchange="stato('${v.id}',this.value)">${['Da fare','In corso','Completata'].map(s=>`<option ${s==v.stato?'selected':''}>${s}</option>`).join('')}</select>`:''}
 ${v.file?`<button onclick="apri('${v.id}')">Scarica</button>`:''} ${capo()||v.autore==io.id?`<button onclick="elimina('${v.id}')">Elimina</button>`:''}</div></div>`}
 const lista=a=>a.map(card).join('')||'<p>Ancora niente qui.</p>';
 function mostra(){
- const pagine=['Bacheca','Calendario','Moduli e documenti',...(io.ruolo=='master'?['Utenti','Reparti']:[])];
+ const pagine=['Bacheca','Calendario','Progetti','Moduli e documenti',...(io.ruolo=='master'?['Utenti','Reparti']:[])];
  $('#nav').innerHTML=pagine.map(p=>`<button class="${p==pag?'on':''}" onclick="pag='${p}';mostra()">${p}</button>`).join('');
  $('#chi').textContent=io.nome+' ('+io.ruolo+')';
- const F=V.filter(v=>!filtro||v.reparto==filtro||U.find(u=>u.id==v.utente)?.reparti.includes(filtro));
+ const F=V.filter(v=>!filtro||v.reparti.includes(filtro)||v.utenti.some(id=>U.find(u=>u.id==id)?.reparti.includes(filtro)));
  const flt=capo()?`<select onchange="filtro=this.value;mostra()"><option value="">Tutti i reparti</option>${REP.map(r=>`<option ${r==filtro?'selected':''}>${r}</option>`).join('')}</select> `:'';
  const nuovo=(t,l)=>`<button class="p" onclick="nuovaVoce('${t}')">${l}</button>`;
  let h=flt;
  if(pag=='Bacheca'){const c=F.filter(v=>v.tipo=='comunicazione');
-  h+=nuovo('comunicazione','Nuova comunicazione')+`<div class="cols">
-  <section><h2>Per tutti</h2>${lista(c.filter(v=>!v.reparto&&!v.utente))}</section>
-  <section><h2>Di reparto</h2>${lista(c.filter(v=>v.reparto))}</section>
-  <section><h2>Individuali</h2>${lista(c.filter(v=>v.utente))}</section>
-  <section><h2>Attività aperte</h2>${lista(F.filter(v=>v.tipo=='attivita'&&v.stato!='Completata').sort((a,b)=>a.data.localeCompare(b.data)))}</section></div>`}
+  h+=nuovo('comunicazione','Nuova comunicazione')+(capo()?' '+nuovo('urgente','⚠ Nuovo avviso urgente'):'')+`<div class="cols">
+  <section><h2>Avvisi urgenti</h2>${lista(F.filter(v=>v.tipo=='urgente'))}</section>
+  <section><h2>Per tutti</h2>${lista(c.filter(v=>!v.reparti.length&&!v.utenti.length))}</section>
+  <section><h2>Di reparto</h2>${lista(c.filter(v=>v.reparti.length))}</section>
+  <section><h2>Individuali</h2>${lista(c.filter(v=>v.utenti.length&&!v.reparti.length))}</section>
+  <section><h2>Attività aperte</h2>${lista(F.filter(v=>v.tipo=='attivita'&&v.stato!='Completata').sort((a,b)=>(a.data+a.ora).localeCompare(b.data+b.ora)))}</section></div>`}
  if(pag=='Calendario'){const y=mese.getFullYear(),m=mese.getMonth(),vuoti=(new Date(y,m,1).getDay()+6)%7;
   h+=nuovo('attivita','Nuova attività')+` <button onclick="sposta(-1)">Mese prima</button> <button onclick="sposta(1)">Mese dopo</button><h2>${mese.toLocaleDateString('it',{month:'long',year:'numeric'})}</h2><div class="cal">${['Lun','Mar','Mer','Gio','Ven','Sab','Dom'].map(x=>`<b>${x}</b>`).join('')}${'<span></span>'.repeat(vuoti)}`;
   for(let g=1;g<=new Date(y,m+1,0).getDate();g++){const k=iso(new Date(y,m,g));
-   h+=`<div class="g ${k==iso(new Date())?'oggi':''}" onclick="giorno('${k}')"><b>${g}</b>${F.filter(v=>v.tipo=='attivita'&&v.data==k).map(v=>`<i class="${v.stato.replace(' ','')}">${e(v.titolo)}</i>`).join('')}</div>`}
+   h+=`<div class="g ${k==iso(new Date())?'oggi':''}" onclick="giorno('${k}')"><b>${g}</b>${F.filter(v=>v.tipo=='attivita'&&v.data==k).sort((a,b)=>ora(a).localeCompare(ora(b))).map(v=>`<i class="${v.stato.replace(' ','')}">${ora(v)}${e(v.titolo)}</i>`).join('')}</div>`}
   h+='</div>'}
+ if(pag=='Progetti')h+=nuovo('progetto','Nuovo progetto')+'<h2>Progetti</h2>'+lista(F.filter(v=>v.tipo=='progetto'));
  if(pag=='Moduli e documenti')h+=nuovo('documento','Carica documento')+`<h2>Moduli e documenti</h2><p><input id="q" type="search" placeholder="Cerca per titolo, descrizione o autore" value="${e(cerca)}" oninput="cerca=this.value;filtra()" style="width:min(420px,100%)"></p><div id="docs">${lista(F.filter(v=>v.tipo=='documento'))}</div>`;
  if(pag=='Utenti')h='<h2>Utenti</h2><p><button class="p" onclick="nuovoUtente()">Nuovo utente</button></p>'+U.map(u=>`<div class="v"><b>${e(u.nome)}</b><small>${e(u.username)}, ${u.ruolo}, ${e(u.reparti.join(', ')||'nessun reparto')}${u.attivo?'':', NON ATTIVO'}</small><button onclick="utente('${u.id}')">Modifica</button> ${u.id!=io.id?`<button onclick="reimposta('${u.id}')">Reimposta password</button>`:''}</div>`).join('');
 if(pag=='Reparti')h='<h2>Reparti</h2><p><button class="p" onclick="reparto(-1)">Nuovo reparto</button></p>'+REP.map((r,i)=>`<div class="v"><b>${e(r)}</b><br><button onclick="reparto(${i})">Modifica</button> <button onclick="togliReparto(${i})">Rimuovi</button></div>`).join('');
  const scrivo=document.activeElement.id=='q';
  $('#m').innerHTML=h;
- if($('#q')){filtra();if(scrivo)$('#q').focus()}}
+ if($('#q')){filtra();if(scrivo)$('#q').focus()}
+ avvisi()}
 function filtra(){const q=cerca.trim().toLowerCase();document.querySelectorAll('#docs .v').forEach(c=>c.hidden=!c.textContent.toLowerCase().includes(q))}
 function avanza(id){const v=V.find(x=>x.id==id);$('#d').close();
  finestra('<b>'+e(v.titolo)+'</b><textarea name="t" rows="4" placeholder="Cosa è stato fatto" required></textarea>',async f=>{
   const {error}=await sb.from('aggiornamenti').insert({voce:id,testo:f.t.value});if(error)return error;
   if(pag=='Calendario')setTimeout(async()=>{await carica();giorno(v.data)},0)})}
 function sposta(n){mese=new Date(mese.getFullYear(),mese.getMonth()+n,1);mostra()}
-function finestra(h,salva){const d=$('#d');d.innerHTML=`<form>${h}<button class="p">Salva</button><button type="button" onclick="$('#d').close()">Annulla</button></form>`;
+function finestra(h,salva){const d=$('#d');d.oncancel=null;d.innerHTML=`<form>${h}<button class="p">Salva</button><button type="button" onclick="$('#d').close()">Annulla</button></form>`;
  d.firstChild.onsubmit=async ev=>{ev.preventDefault();const b=ev.submitter;b.disabled=true;
   const err=await salva(ev.target.elements);if(err){b.disabled=false;return alert(err.message)}d.close();carica()};d.showModal()}
-function giorno(k){const d=$('#d');d.innerHTML=lista(V.filter(v=>v.tipo=='attivita'&&v.data==k))+`<button class="p" onclick="$('#d').close();nuovaVoce('attivita','${k}')">Aggiungi attività</button> <button onclick="$('#d').close()">Chiudi</button>`;d.showModal()}
+function giorno(k){const d=$('#d');d.oncancel=null;d.innerHTML=lista(V.filter(v=>v.tipo=='attivita'&&v.data==k).sort((a,b)=>ora(a).localeCompare(ora(b))))+`<button class="p" onclick="$('#d').close();nuovaVoce('attivita','${k}')">Aggiungi attività</button> <button onclick="$('#d').close()">Chiudi</button>`;d.showModal()}
 function nuovaVoce(tipo,k){
- const opz=(a,v)=>a.map(x=>`<option value="${v}:${e(x.id??x)}">${e(x.nome??x)}</option>`).join('');
- const chi=capo()?`<option value="">Tutti</option><optgroup label="Reparto">${opz(REP,'r')}</optgroup><optgroup label="Persona">${opz(U.filter(u=>u.attivo),'u')}</optgroup>`
-  :opz(io.reparti,'r')+(tipo=='attivita'?`<option value="u:${io.id}">Solo per me</option>`:'');
+ const box=(n,v,t)=>`<label><input type="checkbox" name="${n}" value="${e(v)}"> ${e(t)}</label>`;
+ const chi=capo()?'<b>Destinatari</b><small>Nessuna spunta = tutti</small>'+REP.map(r=>box('r',r,r)).join('')+'<b>Persone</b>'+U.filter(u=>u.attivo).map(u=>box('u',u.id,u.nome)).join('')
+  :'<b>Destinatari</b>'+io.reparti.map(r=>box('r',r,r)).join('')+(att({tipo})?box('u',io.id,'Solo per me'):'');
  finestra(`<input name="titolo" placeholder="Titolo" required><textarea name="testo" rows="4" placeholder="Dettagli"></textarea>
- ${tipo=='attivita'?`<input type="date" name="data" value="${k||iso(new Date())}" required>`:''}
- <label>Destinatario <select name="a">${chi}</select></label>${tipo=='documento'?'<input type="file" name="f" required>':''}`,async f=>{
-  const [t,id]=f.a.value.split(':'), r={tipo,titolo:f.titolo.value,testo:f.testo.value,data:f.data?.value||null,reparto:t=='r'?id:null,utente:t=='u'?id:null};
+ ${tipo=='attivita'?`<label>Data <input type="date" name="data" value="${k||iso(new Date())}" required></label><label>Orario (facoltativo) <input type="time" name="ora"></label>`:''}
+ ${tipo=='progetto'?'<label>Scadenza (facoltativa) <input type="date" name="data"></label>':''}${chi}${tipo=='documento'?'<input type="file" name="f" required>':''}`,async f=>{
+  const scelti=n=>[...document.querySelectorAll(`#d [name=${n}]:checked`)].map(c=>c.value);
+  const r={tipo,titolo:f.titolo.value,testo:f.testo.value,data:f.data?.value||null,ora:f.ora?.value||null,reparti:scelti('r'),utenti:scelti('u')};
+  if(!capo()&&!r.reparti.length&&!r.utenti.length)return{message:'Scegli almeno un destinatario.'};
   if(f.f){const x=f.f.files[0];r.file=crypto.randomUUID()+'/'+x.name.normalize('NFD').replace(/[^\w.-]/g,'_');
    const {error}=await sb.storage.from('documenti').upload(r.file,x);if(error)return error}
   return (await sb.from('voci').insert(r)).error})}
